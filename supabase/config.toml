@@ -1,0 +1,6 @@
+project_id = "nosefree"
+
+[functions.daily-records]
+# Publishable keys / asymmetric JWT projects: verify with Auth.getUser in the handler.
+# No request reaches the repository before successful server-side token verification.
+verify_jwt = false
