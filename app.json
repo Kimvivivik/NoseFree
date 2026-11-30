@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "NoseFree",
+    "slug": "nosefree",
+    "scheme": "nosefree",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8FCFA",
+    "platforms": ["ios", "android", "web"],
+    "plugins": ["expo-router"],
+    "ios": { "supportsTablet": true },
+    "web": { "bundler": "metro", "output": "single", "name": "NoseFree" },
+    "experiments": { "typedRoutes": true }
+  }
+}
