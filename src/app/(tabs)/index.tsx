@@ -6,16 +6,21 @@ import { useAuth } from '../../features/user-management/AuthProvider';
 import { HomeAssessment } from '../../features/assessment/HomeAssessment';
 import { EnvironmentPanel } from '../../features/environment/EnvironmentPanel';
 import { kstDate } from '../../lib/kstDate';
+import { SignupConfirmation } from '../../features/user-management/SignupConfirmation';
+import { clearSignupLinkToken, signupLinkToken } from '../../features/user-management/signupLink';
 import { ui } from '../../theme';
 
 export default function HomeScreen() {
   const { session, ready } = useAuth();
+  const [signupToken, setSignupToken] = useState(signupLinkToken);
+  useEffect(clearSignupLinkToken, []);
   const [date, setDate] = useState(kstDate);
   useFocusEffect(useCallback(() => { setDate(kstDate()); }, []));
   useEffect(() => {
     const timer = setInterval(() => setDate(kstDate()), 30000);
     return () => clearInterval(timer);
   }, []);
+  if (signupToken !== null) return <SignupConfirmation token={signupToken} onClose={() => setSignupToken(null)} />;
   return <Page title="오늘도, 편안한 숨을 위해" subtitle={`${date} · 한국 시간(KST)`} liveHome>
     <View style={{ gap: 12 }}>
       <Button label="오늘 기록하기" onPress={() => router.navigate('/record')} />
