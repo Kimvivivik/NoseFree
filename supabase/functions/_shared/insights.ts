@@ -19,16 +19,25 @@ export interface Day {
   assessment: Assessment | null;
 }
 
+function sampleOnDate(captured: number, time: string, date: string) {
+  const instant = Date.parse(time);
+  return Number.isFinite(instant) && captured >= instant && captured - instant <= 3 * 3600000 && kstDate(new Date(instant)) === date;
+}
+
+export function sameDayWeather(snapshot: EnvironmentSnapshot, date: string) {
+  const captured = Date.parse(snapshot.fetchedAt);
+  return snapshot.source === 'OPEN_METEO_MODEL' && snapshot.weather
+    && sampleOnDate(captured, snapshot.fetchedAt, date) && sampleOnDate(captured, snapshot.weather.validAt, date)
+    ? snapshot.weather : null;
+}
+
 export function eligibleEnvironment(snapshot: EnvironmentSnapshot, date: string) {
   const captured = Date.parse(snapshot.fetchedAt);
-  const sameDay = (time: string) => {
-    const instant = Date.parse(time);
-    return Number.isFinite(instant) && captured >= instant && captured - instant <= 3 * 3600000 && kstDate(new Date(instant)) === date;
-  };
+  const sameDay = (time: string) => sampleOnDate(captured, time, date);
   if (snapshot.source !== 'OPEN_METEO_MODEL' || !sameDay(snapshot.fetchedAt)
     || !snapshot.air || !sameDay(snapshot.air.validAt)
     || typeof snapshot.air.pm25 !== 'number' || !Number.isFinite(snapshot.air.pm25) || snapshot.air.pm25 < 0) return null;
-  return { ...snapshot, weather: snapshot.weather && sameDay(snapshot.weather.validAt) ? snapshot.weather : null };
+  return { ...snapshot, weather: sameDayWeather(snapshot, date) };
 }
 
 export function buildDays(owner: string, end: string, period: Period, records: DailyRecord[], evidence: Map<string, EnvironmentSnapshot>): Day[] {

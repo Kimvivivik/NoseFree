@@ -1,5 +1,3 @@
-# worsening-alerts
+# Worsening alerts
 
-Reserved for WorseningDetectionService, persistence, deduplication and reevaluation. Current home alert area is demonstration UI only.
-
-No new subsystem behavior is implemented during the Daily Record E2E, architecture and CI priority work. Reserved folders do not imply completed features.
+Home renders the on-demand Insights alert for strictly rising scores on three consecutive calendar days or three consecutive high scores. The rules use valid daily assessments only and have no background scheduler.

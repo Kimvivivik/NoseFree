@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Button, Card, EnvironmentCard, Page, PreviewModal } from '../../components/ui';
+import { Button, Card, Page, PreviewModal } from '../../components/ui';
 import { AuthPanel } from '../user-management/AuthPanel';
 import { useAuth } from '../user-management/AuthProvider';
 import { dailyRecords, RecordApiError } from './api';
 import { colors, ui } from '../../theme';
-import { symptomLabels } from '../../data/mock';
+import { symptoms } from '../../../supabase/functions/_shared/insights';
 import { isRecordDate, validateRecord, ValidationError } from '../../../supabase/functions/_shared/daily-record';
 import type { DailyRecord, FieldErrors, SymptomKey } from '../../../supabase/functions/_shared/daily-record';
 
 import { kstDate as localDate, shiftDate } from '../../lib/kstDate';
 
+const symptomLabels = Object.entries(symptoms) as [SymptomKey, string][];
 const tabs = ['오늘 기록', '지난 기록', '환경 기록'] as const;
 function emptyForm() {
   return { symptoms: { nasalCongestion: null, sneezing: null, runnyNose: null, nasalDryness: null } as Record<SymptomKey, number | null>, sleepHours: '', wentOutside: null as boolean | null, tookMedication: null as boolean | null, gargleCount: '' };
@@ -22,16 +24,17 @@ function numberInput(value: string) { return /^\d+(\.\d+)?$/.test(value.trim()) 
 
 export default function DailyRecordScreen() {
   const { session, ready } = useAuth();
+  const { date } = useLocalSearchParams<{ date?: string }>();
   // Switching accounts unmounts all form/history state and invalidates late responses.
-  return session && ready ? <AuthenticatedRecords key={session.user.id} /> :
+  return session && ready ? <AuthenticatedRecords key={session.user.id} requestedDate={date} /> :
     <Page title="나의 하루 기록" subtitle="로그인 후 본인의 증상·생활정보를 기록해 주세요.">
       <AuthPanel /><Card title="일일 기록 서버 연결"><Text style={ui.muted}>날짜당 하나의 기록을 저장하고 다시 조회·수정할 수 있습니다. 로그인 전에는 개인 기록을 조회하지 않습니다.</Text></Card>
     </Page>;
 }
 
-function AuthenticatedRecords() {
+function AuthenticatedRecords({ requestedDate }: { requestedDate?: string }) {
   const [tab, setTab] = useState<(typeof tabs)[number]>('오늘 기록');
-  const [date, setDate] = useState(localDate);
+  const [date, setDate] = useState(() => isRecordDate(requestedDate) && requestedDate <= localDate() ? requestedDate : localDate());
   const [dateInput, setDateInput] = useState(date);
   const [form, setForm] = useState(emptyForm);
   const [record, setRecord] = useState<DailyRecord | null>(null);
@@ -72,6 +75,13 @@ function AuthenticatedRecords() {
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, [tab, historyVersion]);
+
+  const previousLink = useRef(requestedDate);
+  useEffect(() => {
+    if (loading || saving || !requestedDate || requestedDate === previousLink.current) return;
+    previousLink.current = requestedDate;
+    if (isRecordDate(requestedDate) && requestedDate <= localDate()) changeDate(requestedDate);
+  }, [requestedDate, loading, saving, dirty]);
 
   function changeDate(target: string) {
     if (!isRecordDate(target)) { setErrors({ recordDate: 'YYYY-MM-DD 형식의 실제 날짜를 입력해 주세요.' }); return; }
@@ -140,7 +150,7 @@ function AuthenticatedRecords() {
       </Card>
       {record ? <Text style={ui.small}>서버 저장 시각: {new Date(record.updatedAt).toLocaleString('ko-KR')}</Text> : null}
       {dirty ? <Text style={ui.muted}>아직 저장하지 않은 변경사항이 있습니다.</Text> : null}
-      <Text style={ui.small}>이번 E2E는 일일 기록만 연결합니다. 환경이 없어도 저장할 수 있으며 점수는 아직 계산하지 않습니다.</Text>
+      <Text style={ui.small}>환경정보가 없어도 저장할 수 있습니다. 홈에서 선택한 오늘의 환경 근거를 리포트에 사용합니다.</Text>
     </> : tab === '지난 기록' ? <>
       <View style={ui.between}><Text style={ui.sectionTitle}>최근 30일 저장 기록</Text><Button label="새로고침" secondary disabled={historyLoading} onPress={() => setHistoryVersion(previous => previous + 1)} /></View>
       {historyLoading ? <Text style={ui.muted}>기록 목록을 불러오고 있어요.</Text> : null}
@@ -151,7 +161,7 @@ function AuthenticatedRecords() {
         <Text style={ui.muted}>수면 {item.lifestyle.sleepHours}시간 · 외출 {item.lifestyle.wentOutside ? '예' : '아니요'} · 복약 {item.lifestyle.tookMedication ? '예' : '아니요'} · 가글 {item.lifestyle.gargleCount ?? '미입력'}</Text>
         <Button label="기록 상세·수정" secondary disabled={loading || saving} onPress={() => changeDate(item.recordDate)} />
       </Card>)}
-    </> : <><EnvironmentCard detailed /><Text style={ui.muted}>환경정보는 기존 Mock 예시입니다. 실제 기록의 관측값으로 저장하지 않습니다.</Text></>}
+    </> : <Card title="날짜별 환경 근거"><Text style={ui.muted}>리포트에서는 해당 날짜에 저장된 환경 근거와 점수를 함께 볼 수 있습니다.</Text><Button secondary label="리포트에서 확인" onPress={() => router.navigate({ pathname: '/report', params: { date } })} /></Card>}
     {message ? <Text accessibilityLiveRegion="polite" style={ui.body}>{message}</Text> : null}
     <PreviewModal title="날짜를 다시 조회할까요?" visible={pendingDate !== null} onClose={() => setPendingDate(null)}>
       <Text style={ui.body}>저장하지 않은 입력이 초기화됩니다. 서버에 저장된 기록은 삭제하지 않습니다.</Text>

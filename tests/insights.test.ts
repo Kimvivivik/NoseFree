@@ -170,3 +170,27 @@ test('missing key, quota denial, transport failure and invented diagnosis all us
     }) }),
   ]) assert.deepEqual(result, { source: 'rules', text: report.summary.join(' ') });
 });
+
+test('three valid dates define the weekly average and change independently of missing days', () => {
+  const tracked = [dates[1], dates[3], dates[6]];
+  const result = buildInsights(userA, end, 14, tracked.map((day, i) => record(day, 1 + i)), evidence);
+  const week = result.week;
+  assert.equal(week.recorded, 3);
+  assert.equal(week.scored, 3);
+  assert.equal(week.average, 57);
+  assert.equal(week.change?.delta, 12);
+  assert.equal(week.change?.from, tracked[0]);
+  assert.equal(week.change?.to, tracked[2]);
+  assert.equal(result.alert, null);
+});
+
+test('valid same-day weather can guide humidity without producing a score', async () => {
+  const { sameDayWeather } = await import('../supabase/functions/_shared/insights.ts');
+  const weatherOnly = { ...sample(end), air: null };
+  assert.equal(sameDayWeather(weatherOnly, end)?.humidity, 35);
+  assert.equal(sameDayWeather(weatherOnly, shiftDate(end, -1)), null);
+  assert.equal(eligibleEnvironment(weatherOnly, end), null);
+  const lowSymptoms = record(end, 0);
+  lowSymptoms.symptoms.nasalDryness = 0;
+  assert.deepEqual(guides({ date: end, record: lowSymptoms, assessment: null, environment: weatherOnly }).map(item => item.id), ['humidity']);
+});

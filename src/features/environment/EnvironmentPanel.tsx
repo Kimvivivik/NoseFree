@@ -48,7 +48,7 @@ export function EnvironmentPanel({ onStateChange }: { onStateChange?: (state: En
       <Button secondary label="환경정보 다시 조회" onPress={() => void reader.select(selected)} />
       <Button secondary label="지역 선택 해제" onPress={() => { setSelected(null); void reader.select(null); }} />
     </>}
-    <Text style={ui.small}>실제 API · Open-Meteo / CAMS 모델 예보. 센서 실측값·실내 습도·개인 노출량이 아닙니다. 오늘의 분석에만 사용할 수 있으며 과거 기록에 저장하지 않습니다.</Text>
+    <Text style={ui.small}>실제 API · Open-Meteo / CAMS 모델 예보. 센서 실측값·실내 습도·개인 노출량이 아닙니다. 오늘의 환경정보이며 과거 날짜에 소급 적용하지 않습니다.</Text>
     <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://open-meteo.com/').catch(() => {}); }} style={[ui.small, { textDecorationLine: 'underline' }]}>Weather & Air Quality: Open-Meteo (CC BY 4.0)</Text>
     <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://atmosphere.copernicus.eu/').catch(() => {}); }} style={[ui.small, { textDecorationLine: 'underline' }]}>Air Quality: Copernicus Atmosphere Monitoring Service (CAMS)</Text>
   </Card>;
