@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createClient } from '@supabase/supabase-js';
+import { requestSignup } from '../src/features/user-management/signup.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { userA, userB } from './fixtures.ts';
 
@@ -75,6 +77,55 @@ test('migration and RLS on real embedded PostgreSQL (Auth fixture, not hosted Su
       for (const column of ['updated_at', 'record_id']) {
         await assert.rejects(asUser(userA, `update public.daily_records set ${column}=${column} where record_id=$1`, [id]), /permission denied/i);
       }
+    });
+    await t.test('coursework signup session owns its record across logout and a fresh client login', async () => {
+      const id = '33333333-3333-4333-8333-333333333333';
+      const email = 'coursework@example.invalid';
+      const password = 'synthetic-coursework';
+      const token = ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify({
+        sub: id, exp: Math.floor(Date.now() / 1000) + 3600,
+      })).toString('base64url'), 'synthetic'].join('.');
+      const response = { access_token: token, refresh_token: 'fixture-refresh', expires_in: 3600, user: { id, email } };
+      let registered = false;
+      const makeClient = () => createClient('https://auth.invalid', 'fixture-public-key', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: async (input, init) => {
+          const path = new URL(String(input)).pathname;
+          if (path.endsWith('/logout')) return new Response(null, { status: 204 });
+          const credentials = JSON.parse(String(init?.body));
+          assert.equal(credentials.email, email);
+          assert.equal(credentials.password, password);
+          if (path.endsWith('/signup')) {
+            assert.equal(registered, false);
+            await db.query('insert into auth.users (id) values ($1)', [id]);
+            registered = true;
+          } else {
+            assert.equal(path, '/auth/v1/token');
+            assert.equal(registered, true);
+          }
+          return Response.json(response);
+        } },
+      });
+      const first = makeClient();
+      assert.equal(await requestSignup(first.auth, email, password, 'https://nosefree.vercel.app/'), 'signed-in');
+      const owner = (await first.auth.getSession()).data.session?.user.id;
+      assert.equal(owner, id);
+      const list = 'select user_id, sneezing::integer as sneezing from public.daily_records';
+      assert.deepEqual((await asUser(id, list)).rows, []);
+      await asUser(id, insert, [id, ...values.slice(1)]);
+      await asUser(id, 'update public.daily_records set sneezing=5');
+      assert.equal((await first.auth.signOut({ scope: 'local' })).error, null);
+      assert.equal((await first.auth.getSession()).data.session, null);
+
+      const second = makeClient();
+      assert.equal((await second.auth.getSession()).data.session, null);
+      const login = await second.auth.signInWithPassword({ email, password });
+      assert.equal(login.error, null);
+      assert.equal(login.data.session?.user.id, owner);
+      assert.deepEqual((await asUser(login.data.session!.user.id, list)).rows, [{ user_id: id, sneezing: 5 }]);
+      assert.deepEqual((await asUser(userB, list + ' where user_id=$1', [id])).rows, []);
+      assert.deepEqual((await asUser(id, list + ' where user_id=$1', [userA])).rows, []);
+      assert.deepEqual((await asUser(userB, 'update public.daily_records set sneezing=0 where user_id=$1 returning user_id', [id])).rows, []);
     });
   } finally { await db.close(); }
 });

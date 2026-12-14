@@ -48,7 +48,7 @@ function mockAuth(responses: Array<{ payload: object; status?: number }>) {
 test('signup and resend send the same redirect and do not establish a session before confirmation', async () => {
   const { auth, requests } = mockAuth([{ payload: { ...user, email_confirmed_at: null } }, { payload: {} }]);
   const redirect = signupRedirect();
-  assert.equal(await requestSignup(auth, email, password, redirect), confirmationInstructions);
+  assert.equal(await requestSignup(auth, email, password, redirect), 'confirmation-required');
   assert.equal((await auth.getSession()).data.session, null);
   assert.equal(await resendSignup(auth, email, redirect), confirmationInstructions);
   assert.deepEqual(requests.map(r => [r.url.pathname, r.url.searchParams.get('redirect_to')]),
@@ -58,12 +58,12 @@ test('signup and resend send the same redirect and do not establish a session be
   assert.equal(requests[1].body.password, undefined);
 });
 
-test('explicit duplicates and resend of an unknown address keep account existence private', async () => {
+test('obfuscated signup and resend of an unknown address keep account existence private', async () => {
   const { auth } = mockAuth([
-    { payload: { code: 'user_already_exists' }, status: 422 },
+    { payload: { ...user, identities: [] } },
     { payload: { code: 'user_not_found' }, status: 404 },
   ]);
-  assert.equal(await requestSignup(auth, email, password, signupRedirect()), confirmationInstructions);
+  assert.equal(await requestSignup(auth, email, password, signupRedirect()), 'confirmation-required');
   assert.equal(await resendSignup(auth, email, signupRedirect()), confirmationInstructions);
 });
 
@@ -85,4 +85,34 @@ test('expired verification does not create a session and maps recovery, login an
   assert.match(authErrorMessage({ code: 'weak_password' }), /보안 조건/);
   assert.match(authErrorMessage({ code: 'over_email_send_rate_limit' }), /너무 많습니다/);
   assert.match(authErrorMessage({ name: 'AuthRetryableFetchError' }), /인터넷 연결/);
+});
+
+test('signup without a session uses confirmation and reports explicit or legacy duplicate errors', async () => {
+  const { auth, requests } = mockAuth([
+    { payload: { ...user, email_confirmed_at: null } },
+    { payload: { code: 'user_already_exists' }, status: 422 },
+    { payload: { msg: 'User already registered' }, status: 400 },
+  ]);
+  assert.equal(await requestSignup(auth, email, password, signupRedirect()), 'confirmation-required');
+  assert.equal(requests[0].url.searchParams.get('redirect_to'), signupRedirect());
+  assert.equal((await auth.getSession()).data.session, null);
+  await assert.rejects(requestSignup(auth, email, password, signupRedirect()), { code: 'user_already_exists' });
+  await assert.rejects(requestSignup(auth, email, password, signupRedirect()), { code: 'user_already_exists' });
+  assert.match(authErrorMessage({ code: 'user_already_exists' }), /기존 계정/);
+});
+
+test('signup accepts and retains the issued session when Confirm email is off', async () => {
+  const { auth, requests } = mockAuth([{ payload: {
+    access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600, user,
+  } }]);
+  const events: string[] = [];
+  const { data: { subscription } } = auth.onAuthStateChange(event => events.push(event));
+  try {
+    assert.equal(await requestSignup(auth, email, password, signupRedirect()), 'signed-in');
+    assert.equal((await auth.getSession()).data.session?.user.id, user.id);
+    assert.ok(events.includes('SIGNED_IN'));
+    assert.deepEqual(requests.map(r => r.url.pathname), ['/auth/v1/signup']);
+  } finally {
+    subscription.unsubscribe();
+  }
 });
