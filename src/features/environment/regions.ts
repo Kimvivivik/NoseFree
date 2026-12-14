@@ -1,4 +1,4 @@
-import type { Region } from './types';
+import type { Region } from './types.ts';
 
 // Reference points explicitly selected by the user; never inferred location.
 export const regions: readonly Region[] = [

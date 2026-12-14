@@ -4,3 +4,7 @@ project_id = "nosefree"
 # Publishable keys / asymmetric JWT projects: verify with Auth.getUser in the handler.
 # No request reaches the repository before successful server-side token verification.
 verify_jwt = false
+
+[functions.insights]
+# Verified against Auth.getUser before accessing records or reserving AI calls.
+verify_jwt = false
