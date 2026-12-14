@@ -3,10 +3,8 @@ import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card } from '../../components/ui';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from './AuthProvider';
-import { authErrorMessage, courseworkSignupUnavailable, requestCourseworkSignup, requestSignup, resendSignup, signupRedirect, validateCredentials } from './signup';
+import { authErrorMessage, confirmationInstructions, requestSignup, resendSignup, signupRedirect, validateCredentials } from './signup';
 import { colors, ui } from '../../theme';
-
-const courseworkSignup = process.env.EXPO_PUBLIC_COURSEWORK_SIGNUP === 'true';
 
 type Mode = 'login' | 'signup' | 'confirmation' | 'resend';
 
@@ -41,16 +39,11 @@ export function AuthPanel() {
     setBusy(true);
     setMessage('');
     try {
-      if (mode === 'signup' && courseworkSignup) {
-        const signedIn = await requestCourseworkSignup(supabase.auth, address, password);
-        if (signedIn) changeMode('login');
-        else setMessage(courseworkSignupUnavailable);
-        return;
-      }
-
       const redirect = signupRedirect(Platform.OS === 'web' ? window.location.origin : undefined);
       if (mode === 'signup') {
-        changeMode('confirmation', await requestSignup(supabase.auth, address, password, redirect));
+        const result = await requestSignup(supabase.auth, address, password, redirect);
+        if (result === 'signed-in') changeMode('login');
+        else changeMode('confirmation', confirmationInstructions);
       } else if (resending) {
         changeMode('confirmation', await resendSignup(supabase.auth, address, redirect));
       } else {
@@ -92,9 +85,7 @@ export function AuthPanel() {
       <Button label={busy ? '로그아웃 중…' : '로그아웃'} secondary disabled={busy} onPress={logout} />
     </> : <>
       {mode === 'login' && <Text style={ui.muted}>로그인하면 본인의 일일 기록을 저장하고 다시 불러올 수 있어요.</Text>}
-      {mode === 'signup' && <Text style={ui.muted}>{courseworkSignup
-        ? '과제 검증용 회원가입입니다. 비밀번호는 8자 이상 입력해 주세요.'
-        : '비밀번호는 8자 이상 입력해 주세요. 이메일 인증 후 서비스를 이용할 수 있어요.'}</Text>}
+      {mode === 'signup' && <Text style={ui.muted}>비밀번호는 8자 이상 입력해 주세요.</Text>}
       {mode === 'confirmation' ? <Text style={ui.body}>{email.trim()}</Text> :
         <TextInput accessibilityLabel="이메일" autoComplete="email" keyboardType="email-address" autoCapitalize="none"
           autoCorrect={false} placeholder="이메일" placeholderTextColor={colors.muted} value={email}
@@ -112,7 +103,7 @@ export function AuthPanel() {
         disabled={disabled} onPress={submit} />
       <Button label={mode === 'login' ? '처음이신가요? 회원가입' : '로그인 화면으로'} secondary disabled={busy}
         onPress={() => changeMode(mode === 'login' ? 'signup' : 'login')} />
-      {mode === 'login' && !courseworkSignup && <Button label="인증 메일 다시 받기" secondary disabled={busy} onPress={() => changeMode('resend')} />}
+      {mode === 'login' && <Button label="인증 메일 다시 받기" secondary disabled={busy} onPress={() => changeMode('resend')} />}
       {mode === 'confirmation' && <Button label="다른 이메일 입력" secondary disabled={busy} onPress={() => changeMode('resend')} />}
     </>}
     {message ? <View accessibilityLiveRegion="polite"><Text style={ui.body}>{message}</Text></View> : null}

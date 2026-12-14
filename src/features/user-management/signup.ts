@@ -43,30 +43,14 @@ export function authErrorMessage(error: { code?: string; name?: string; status?:
 export async function requestSignup(auth: SupabaseClient['auth'], email: string, password: string, emailRedirectTo: string) {
   const { data, error } = await auth.signUp({ email, password, options: { emailRedirectTo } });
   if (error) {
-    // Treat duplicates like Supabase's obfuscated success response.
-    if (error.code === 'user_already_exists' || error.code === 'email_exists') return confirmationInstructions;
-    throw error;
-  }
-  if (data.session) {
-    await auth.signOut({ scope: 'local' });
-    throw new Error('Email confirmation must be enabled');
-  }
-  return confirmationInstructions;
-}
-
-export const courseworkSignupUnavailable = '가입 세션이 발급되지 않았습니다. 과제용 Supabase 프로젝트의 가입 설정을 확인해 주세요.';
-
-export async function requestCourseworkSignup(auth: SupabaseClient['auth'], email: string, password: string) {
-  const { data, error } = await auth.signUp({ email, password });
-  if (error) {
     // Older Auth deployments may return the duplicate message without an error code.
     if (!error.code && error.message === 'User already registered') {
       throw Object.assign(new Error(error.message), { code: 'user_already_exists' });
     }
     throw error;
   }
-  // The SDK persists the returned session and notifies the existing AuthProvider.
-  return data.session !== null;
+  // A returned session is already persisted and published to AuthProvider by the SDK.
+  return data.session ? 'signed-in' : 'confirmation-required';
 }
 
 export async function resendSignup(auth: SupabaseClient['auth'], email: string, emailRedirectTo: string) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
-import { requestCourseworkSignup } from '../src/features/user-management/signup.ts';
+import { requestSignup } from '../src/features/user-management/signup.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { userA, userB } from './fixtures.ts';
 
@@ -107,7 +107,7 @@ test('migration and RLS on real embedded PostgreSQL (Auth fixture, not hosted Su
         } },
       });
       const first = makeClient();
-      assert.equal(await requestCourseworkSignup(first.auth, email, password), true);
+      assert.equal(await requestSignup(first.auth, email, password, 'https://nosefree.vercel.app/'), 'signed-in');
       const owner = (await first.auth.getSession()).data.session?.user.id;
       assert.equal(owner, id);
       const list = 'select user_id, sneezing::integer as sneezing from public.daily_records';
