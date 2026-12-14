@@ -103,7 +103,6 @@ export function AuthPanel() {
         disabled={disabled} onPress={submit} />
       <Button label={mode === 'login' ? '처음이신가요? 회원가입' : '로그인 화면으로'} secondary disabled={busy}
         onPress={() => changeMode(mode === 'login' ? 'signup' : 'login')} />
-      {mode === 'login' && <Button label="인증 메일 다시 받기" secondary disabled={busy} onPress={() => changeMode('resend')} />}
       {mode === 'confirmation' && <Button label="다른 이메일 입력" secondary disabled={busy} onPress={() => changeMode('resend')} />}
     </>}
     {message ? <View accessibilityLiveRegion="polite"><Text style={ui.body}>{message}</Text></View> : null}
