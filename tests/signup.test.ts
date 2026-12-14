@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
 import {
-  authErrorMessage, confirmationInstructions, readSignupToken, requestSignup, resendSignup,
+  authErrorMessage, confirmationInstructions, readSignupToken, requestCourseworkSignup, requestSignup, resendSignup,
   signupRedirect, validateCredentials, verifySignup,
 } from '../src/features/user-management/signup.ts';
 
@@ -85,4 +85,18 @@ test('expired verification does not create a session and maps recovery, login an
   assert.match(authErrorMessage({ code: 'weak_password' }), /보안 조건/);
   assert.match(authErrorMessage({ code: 'over_email_send_rate_limit' }), /너무 많습니다/);
   assert.match(authErrorMessage({ name: 'AuthRetryableFetchError' }), /인터넷 연결/);
+});
+
+test('coursework signup requires a session and reports explicit or legacy duplicate responses', async () => {
+  const { auth, requests } = mockAuth([
+    { payload: { ...user, email_confirmed_at: null } },
+    { payload: { code: 'user_already_exists' }, status: 422 },
+    { payload: { msg: 'User already registered' }, status: 400 },
+  ]);
+  assert.equal(await requestCourseworkSignup(auth, email, password), false);
+  assert.equal(requests[0].url.searchParams.has('redirect_to'), false);
+  assert.equal((await auth.getSession()).data.session, null);
+  await assert.rejects(requestCourseworkSignup(auth, email, password), { code: 'user_already_exists' });
+  await assert.rejects(requestCourseworkSignup(auth, email, password), { code: 'user_already_exists' });
+  assert.match(authErrorMessage({ code: 'user_already_exists' }), /기존 계정/);
 });

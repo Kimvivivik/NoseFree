@@ -24,6 +24,8 @@ export const confirmationInstructions = '가입 및 인증이 필요한 주소�
 export function authErrorMessage(error: { code?: string; name?: string; status?: number }) {
   switch (error.code) {
     case 'email_not_confirmed': return '이메일 인증이 아직 완료되지 않았습니다. 인증 메일을 확인하거나 다시 받아 주세요.';
+    case 'user_already_exists':
+    case 'email_exists': return '이미 사용 중인 이메일입니다. 기존 계정으로 로그인해 주세요.';
     case 'invalid_credentials': return '이메일 또는 비밀번호를 확인해 주세요.';
     case 'weak_password': return '비밀번호가 보안 조건을 충족하지 않습니다. 더 길고 추측하기 어려운 비밀번호를 입력해 주세요.';
     case 'email_address_invalid': return '사용할 수 있는 이메일 주소를 입력해 주세요.';
@@ -50,6 +52,21 @@ export async function requestSignup(auth: SupabaseClient['auth'], email: string,
     throw new Error('Email confirmation must be enabled');
   }
   return confirmationInstructions;
+}
+
+export const courseworkSignupUnavailable = '가입 세션이 발급되지 않았습니다. 과제용 Supabase 프로젝트의 가입 설정을 확인해 주세요.';
+
+export async function requestCourseworkSignup(auth: SupabaseClient['auth'], email: string, password: string) {
+  const { data, error } = await auth.signUp({ email, password });
+  if (error) {
+    // Older Auth deployments may return the duplicate message without an error code.
+    if (!error.code && error.message === 'User already registered') {
+      throw Object.assign(new Error(error.message), { code: 'user_already_exists' });
+    }
+    throw error;
+  }
+  // The SDK persists the returned session and notifies the existing AuthProvider.
+  return data.session !== null;
 }
 
 export async function resendSignup(auth: SupabaseClient['auth'], email: string, emailRedirectTo: string) {
