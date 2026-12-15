@@ -8,11 +8,6 @@ import type { EnvironmentSnapshot } from '../../../src/features/environment/type
 Deno.serve(createInsightsHandler({
   now: () => new Date(),
   fetchEnvironment,
-  ai: {
-    enabled: Deno.env.get('INSIGHTS_AI_ENABLED') === 'true',
-    key: Deno.env.get('OPENAI_API_KEY'),
-    model: Deno.env.get('INSIGHTS_AI_MODEL'),
-  },
   async authorize(token) {
     const config = readServerConfig({
       url: Deno.env.get('SUPABASE_URL'), appKey: Deno.env.get('APP_SUPABASE_PUBLISHABLE_KEY'),
@@ -24,7 +19,7 @@ Deno.serve(createInsightsHandler({
     const identity = await client.auth.getUser(token);
     if (!identity.data.user || identity.error) throw new InsightsError(401, '로그인 세션을 확인해 주세요.');
     const id = identity.data.user.id;
-    // Elevated access is limited to inserting trusted evidence and reserving an AI call.
+    // Elevated access is limited to inserting trusted environment evidence.
     const writer = () => {
       const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
       if (!key) throw new InsightsError(503, '분석 저장 설정이 필요합니다.');
@@ -50,10 +45,6 @@ Deno.serve(createInsightsHandler({
           user_id: id, record_date: date, captured_at: sample.fetchedAt, snapshot: sample,
         });
         if (error && error.code !== '23505') throw error;
-      },
-      async reserve() {
-        const { data, error } = await writer().rpc('reserve_insight_ai', { p_user_id: id });
-        return !error && data === true;
       },
     };
   },

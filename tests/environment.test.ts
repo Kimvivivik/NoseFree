@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fetchEnvironment, parseAir, parseWeather, validateRegion } from '../src/features/environment/service.ts';
 import { createEnvironmentReader, type EnvironmentState } from '../src/features/environment/reader.ts';
 import type { EnvironmentSnapshot, Region } from '../src/features/environment/types.ts';
+import { defaultRegion, getSelectedRegion, setSelectedRegion } from '../src/features/environment/regions.ts';
 
 const region: Region = { id: 'fixture', name: 'Selected fixture', latitude: 37, longitude: 127 };
 const now = new Date('2026-11-26T03:00:00Z');
@@ -12,6 +13,15 @@ const air = () => ({ current: { time: timestamp, pm2_5: 15, pm10: 30 }, current_
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const mock: typeof fetch = async url => response(String(url).includes('air-quality') ? air() : weather());
 const load = (fetcher = mock) => fetchEnvironment(region, { fetch: fetcher, now: () => now });
+
+test('Seoul is the default environment and a changed region remains selected in the app session', () => {
+  assert.equal(defaultRegion.id, 'seoul');
+  assert.equal(getSelectedRegion().id, 'seoul');
+  const busan: Region = { id: 'busan', name: 'Busan', latitude: 35.1796, longitude: 129.0756 };
+  setSelectedRegion(busan);
+  assert.equal(getSelectedRegion().id, 'busan');
+  setSelectedRegion(defaultRegion);
+});
 
 test('environment normal HTTP responses have source, region, values and separate valid/query times', async () => {
   const urls: URL[] = [];

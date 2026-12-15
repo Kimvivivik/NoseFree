@@ -4,7 +4,6 @@ import { input, userA, userB } from './fixtures.ts';
 import { buildInsights, eligibleEnvironment, guides, worsening, type Day } from '../supabase/functions/_shared/insights.ts';
 import type { DailyRecord } from '../supabase/functions/_shared/daily-record.ts';
 import { createInsightsHandler, InsightsError } from '../supabase/functions/insights/handler.ts';
-import { explain } from '../supabase/functions/insights/ai.ts';
 import { assessToday } from '../src/features/assessment/service.ts';
 import { regions } from '../src/features/environment/regions.ts';
 import { shiftDate } from '../src/lib/kstDate.ts';
@@ -100,11 +99,9 @@ test('deterioration requires three consecutive valid days; sustained threshold i
 test('authenticated report endpoint scopes data and retries use first saved evidence', async () => {
   const stores = new Map([[userA, new Map()], [userB, new Map()]]);
   let fetches = 0;
-  let reserves = 0;
   const handler = createInsightsHandler({
     now: () => now,
     async fetchEnvironment(region) { fetches++; return { ...sample(end), region }; },
-    ai: { enabled: false },
     async authorize(token) {
       const id = token === 'a' ? userA : token === 'b' ? userB : null;
       if (!id) throw new InsightsError(401, 'Denied');
@@ -113,7 +110,6 @@ test('authenticated report endpoint scopes data and retries use first saved evid
         id, async list() { return [record(end), record(end, 2, userB)]; }, // handler filters unexpected rows
         async evidence() { return new Map(store); },
         async capture(date, value) { if (!store.has(date)) store.set(date, value); },
-        async reserve() { reserves++; return true; },
       };
     },
   });
@@ -126,6 +122,7 @@ test('authenticated report endpoint scopes data and retries use first saved evid
   const a = await (await call('region=seoul', 'a', 'POST')).json();
   assert.equal(a.report.days.at(-1).record.userId, userA);
   assert.equal(a.report.days.at(-1).environment.region.id, 'seoul');
+  assert.equal(a.report.days.at(-1).assessment.score, a.report.week.average);
   const again = await (await call('region=busan', 'a', 'POST')).json();
   assert.equal(again.report.days.at(-1).environment.region.id, 'seoul');
   assert.equal(fetches, 1);
@@ -134,41 +131,7 @@ test('authenticated report endpoint scopes data and retries use first saved evid
   assert.equal(b.report.days.at(-1).assessment, null);
   const freshSession = await (await call('period=7', 'a')).json();
   assert.deepEqual(freshSession.report, a.report);
-  const analysis = await (await call('explain=1', 'a', 'POST')).json();
-  assert.equal(analysis.explanation.source, 'rules');
-  assert.equal(reserves, 0);
-});
-
-test('AI opt-in sends summary only and accepts a validated selection', async () => {
-  const report = buildInsights(userA, end, 7, [record(end)], evidence);
-  let called = false;
-  const result = await explain(report, async () => true, {
-    enabled: true, key: 'synthetic', model: 'fixture', fetch: async (_url, init) => {
-      called = true;
-      const payload = JSON.parse(String(init?.body));
-      assert.equal(payload.store, false);
-      assert.ok(!payload.input.includes(userA) && !payload.input.includes(end) && !payload.input.includes('lifestyle'));
-      return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"index":1}' }] }] });
-    },
-  });
-  assert.equal(called, true);
-  assert.equal(result.source, 'ai-assisted');
-  assert.equal(result.text, [...report.summary].reverse().join(' '));
-});
-
-test('missing key, quota denial, transport failure and invented diagnosis all use rules', async () => {
-  const report = buildInsights(userA, end, 7, [record(end)], evidence);
-  const config = { enabled: true, key: 'synthetic', model: 'fixture' };
-  const mustNotCall: typeof fetch = async () => { throw new Error('Not called'); };
-  for (const result of [
-    await explain(report, async () => { assert.fail(); }, { ...config, key: undefined, fetch: mustNotCall }),
-    await explain(report, async () => false, { ...config, fetch: mustNotCall }),
-    await explain(report, async () => true, { ...config, fetch: async () => { throw new Error('Offline'); } }),
-    await explain(report, async () => true, { ...config, fetch: async () => Response.json({ status: 'completed', output: [] }) }),
-    await explain(report, async () => true, { ...config, fetch: async () => Response.json({ status: 'completed',
-      output: [{ type: 'message', content: [{ type: 'output_text', text: '{"index":1,"text":"diagnosed, 100 points"}' }] }],
-    }) }),
-  ]) assert.deepEqual(result, { source: 'rules', text: report.summary.join(' ') });
+  assert.equal(freshSession.report.week.average, a.report.days.at(-1).assessment.score);
 });
 
 test('three valid dates define the weekly average and change independently of missing days', () => {

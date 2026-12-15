@@ -23,11 +23,9 @@
 
 알림은 오늘까지의 연속 세 달력 날짜를 사용합니다. 후보 중 한 날짜라도 미기록 또는 미계산이면 표시하지 않습니다. 상승과 지속 고점이 겹치면 한 카드에 두 이유가 표시됩니다. 앱에 진입하거나 홈으로 돌아올 때 서버를 다시 조회합니다. 푸시와 예약 실행은 없습니다.
 
-## 선택형 AI 설명
+## Rule-based explanations
 
-기본은 서버 규칙 기반 요약입니다. 사용자가 버튼을 누른 경우에만 서버가 본인 요약을 계산하고 OpenAI Responses API에 검증된 한국어 설명 후보를 전달합니다. 원본 기록, 사용자 ID, 날짜, 이메일 등은 요청 본문에 넣지 않습니다. 모델은 후보 번호만 반환하며 앱은 그 후보의 원문을 사용합니다. 입력 후보에 없는 임의 숫자, 진단, 처방은 결과에 반영되지 않습니다. 키 없음·비활성·한도·API 실패·형식 오류에서 규칙 기반 요약으로 대체합니다. 정상 선택만 AI 보조로 표시합니다.
-
-시작 시 AI를 비활성화한 채 배포할 수 있습니다. 실제 연결을 승인한 경우에만 Supabase Secrets에 OPENAI_API_KEY, INSIGHTS_AI_MODEL과 INSIGHTS_AI_ENABLED=true를 설정합니다. 모델은 Responses API의 Structured Outputs 지원 모델이어야 합니다. 사용자당 KST 하루 3회, 프로젝트 전체 하루 30회이며 실패한 외부 요청도 사용량에 포함됩니다. 요청당 최대 출력 토큰은 256이며 실제 비용은 선택한 모델의 입력·출력 토큰 요금에 따릅니다. 요청에는 store=false를 지정합니다. 유료 호출은 로컬 모의 테스트로만 확인했습니다.
+The Insights endpoint returns a deterministic Korean summary derived only from the authenticated user's saved records, same-day environment evidence, the calculated Nose Score, weekly statistics, and worsening-alert rules. Missing records, scores, or environment evidence are stated as missing; no values are invented. No external AI API or AI secrets are used.
 
 ## 적용 및 운영 확인
 

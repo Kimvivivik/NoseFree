@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { userA, userB } from './fixtures.ts';
 
-test('disposable PostgreSQL enforces evidence ownership, immutability and durable AI quotas', async () => {
+test('disposable PostgreSQL enforces evidence ownership and immutability', async () => {
   const db = new PGlite();
   try {
     await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
@@ -28,14 +28,6 @@ test('disposable PostgreSQL enforces evidence ownership, immutability and durabl
     assert.deepEqual((await use('authenticated', userA, read)).rows, [{ user_id: userA }]);
     assert.deepEqual((await use('authenticated', userB, read)).rows, []);
     await assert.rejects(use('anon', '', read), /permission denied/i);
-    const reserve = 'select public.reserve_insight_ai($1) as reserved';
-    await assert.rejects(use('authenticated', userA, reserve, [userA]), /permission denied/i);
-    for (let i = 0; i < 3; i++) assert.deepEqual((await use('service_role', '', reserve, [userA])).rows, [{ reserved: true }]);
-    assert.deepEqual((await use('service_role', '', reserve, [userA])).rows, [{ reserved: false }]);
-    for (let i = 0; i < 27; i++) {
-      const id = `33333333-3333-4333-8333-${String(i).padStart(12, '0')}`;
-      assert.deepEqual((await use('service_role', '', reserve, [id])).rows, [{ reserved: true }]);
-    }
-    assert.deepEqual((await use('service_role', '', reserve, [userB])).rows, [{ reserved: false }]);
+
   } finally { await db.close(); }
 });

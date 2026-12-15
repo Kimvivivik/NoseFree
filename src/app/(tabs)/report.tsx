@@ -10,6 +10,7 @@ import { TrendsChart } from '../../features/trends/TrendsChart';
 import { DayDetails } from '../../features/weekly-reports/DayDetails';
 import { useInsights } from '../../features/weekly-reports/useInsights';
 import { insightsApi } from '../../features/weekly-reports/api';
+import { getSelectedRegion } from '../../features/environment/regions';
 import { periods, symptoms, type Insights, type Period } from '../../../supabase/functions/_shared/insights';
 
 const conditions = { GOOD: '양호', CAUTION: '주의', HIGH: '높음' };
@@ -29,6 +30,8 @@ function LiveReport({ owner }: { owner: string }) {
   const [period, setPeriod] = useState<Period>(7);
   const [today, setToday] = useState(kstDate);
   const [selected, setSelected] = useState('');
+  const [environmentError, setEnvironmentError] = useState('');
+  const captureAttempted = useRef<string | null>(null);
   useFocusEffect(useCallback(() => {
     setToday(kstDate());
     const timer = setInterval(() => setToday(kstDate()), 30000);
@@ -38,12 +41,33 @@ function LiveReport({ owner }: { owner: string }) {
     if (params.date) { setSelected(params.date); setPeriod(30); }
   }, [params.date]);
   const { state, reload } = useInsights(owner, period, today);
+  const currentDay = state.status === 'ready' ? state.data.days.at(-1) : undefined;
+  useEffect(() => {
+    if (!currentDay?.record || currentDay.environment || currentDay.date !== today) return;
+    const attemptKey = `${owner}:${today}`;
+    if (captureAttempted.current === attemptKey) return;
+    captureAttempted.current = attemptKey;
+    const region = getSelectedRegion();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    setEnvironmentError('');
+    insightsApi.capture(owner, region.id, controller.signal)
+      .then(() => reload())
+      .catch(() => { if (!controller.signal.aborted) setEnvironmentError(region.name); })
+      .finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [currentDay, owner, reload, today]);
+  const retryEnvironment = () => {
+    captureAttempted.current = null;
+    setEnvironmentError('');
+    reload();
+  };
   if (state.status === 'loading') return <Card><Text style={ui.muted}>리포트를 불러오는 중입니다.</Text></Card>;
   if (state.status === 'error') return <Card><Text accessibilityRole="alert" style={ui.body}>{state.message}</Text>
     <Button label="다시 불러오기" onPress={reload} /></Card>;
   const report = state.data;
-  const currentDay = report.days.at(-1)!;
-  const day = report.days.find(item => item.date === selected) ?? currentDay;
+  const dayNow = report.days.at(-1)!;
+  const day = report.days.find(item => item.date === selected) ?? dayNow;
   const week = report.week;
   const recent = report.days.slice(-7);
   return <>
@@ -52,13 +76,17 @@ function LiveReport({ owner }: { owner: string }) {
         {periods.map(value => <Button key={value} label={`최근 ${value}일`} secondary={period !== value} onPress={() => setPeriod(value)} />)}
       </View>
     </Card>
+    {environmentError && <Card title="오늘 점수 계산에 필요한 환경정보">
+      <Text style={ui.muted}>오늘의 {environmentError} 환경정보를 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.</Text>
+      <Button label="환경정보 다시 조회" secondary onPress={retryEnvironment} />
+    </Card>}
     {!report.days.some(day => day.record) && <Card title="이 기간에 저장한 기록이 없습니다">
       <Button label="일일 기록 작성" onPress={() => router.navigate('/record')} />
     </Card>}
     <Text style={ui.sectionTitle}>오늘의 Nose Score 분석</Text>
-    <DayDetails day={currentDay} />
+    <DayDetails day={dayNow} />
     <TrendsChart days={report.days} onDay={item => setSelected(item.date)} />
-    {day.date !== currentDay.date && <DayDetails day={day} />}
+    {day.date !== dayNow.date && <DayDetails day={day} />}
     {day.record && <Button label={`${day.date} 기록 상세·수정`} secondary onPress={() => router.navigate({ pathname: '/record', params: { date: day.date } })} />}
     <Card title="주간 리포트">
       <Text style={ui.small}>{recent[0].date} ~ {recent.at(-1)!.date} · KST</Text>
@@ -75,43 +103,12 @@ function LiveReport({ owner }: { owner: string }) {
       <Text style={ui.body}>{week.change ? `첫 유효 점수 ${week.change.from} ${week.change.before}점 → 마지막 유효 점수 ${week.change.to} ${week.change.after}점 (${week.change.delta > 0 ? '+' : ''}${week.change.delta}점) · ${conditions[week.change.previousCondition]} → ${conditions[week.change.condition]}` : '비교할 유효 점수가 부족합니다.'}</Text>
     </Card>
     <PersonalGuides guides={report.guides} />
-    <Explanation key={report.summary.join('|')} report={report} owner={owner} />
+    <Explanation key={report.summary.join('|')} report={report} />
   </>;
 }
 
-function Explanation({ owner, report }: { owner: string; report: Insights }) {
-  const [explanation, setExplanation] = useState<{ source: 'rules' | 'ai-assisted'; text: string }>({ source: 'rules', text: report.summary.join(' ') });
-  const [working, setWorking] = useState(false);
-  const [notice, setNotice] = useState('');
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
-  async function ask() {
-    if (pending.current) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setWorking(true);
-    setNotice('');
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    try {
-      const output = await insightsApi.explain(owner, controller.signal);
-      if (!controller.signal.aborted) {
-        setExplanation(output);
-        if (output.source === 'rules') setNotice('현재는 규칙 기반 요약을 표시합니다.');
-      }
-    } catch {
-      if (pending.current === controller) setNotice('AI 설명을 불러오지 못해 규칙 기반 요약을 표시합니다.');
-      if (pending.current === controller) setExplanation({ source: 'rules', text: report.summary.join(' ') });
-    } finally {
-      clearTimeout(timeout);
-      if (pending.current === controller) { pending.current = null; setWorking(false); }
-    }
-  }
-  return <Card title={explanation.source === 'ai-assisted' ? 'AI가 선택한 설명' : '규칙 기반 요약'}>
-    <Text style={ui.body}>{explanation.text}</Text>
-    {report.week.recorded > 0 && <>
-      <Text style={ui.small}>요청하면 주간 요약 문장만 외부 AI로 전송해 설명을 선택합니다.</Text>
-      <Button secondary label={working ? '설명을 확인하는 중…' : 'AI 설명 요청'} disabled={working} onPress={ask} />
-    </>}
-    {notice ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{notice}</Text> : null}
+function Explanation({ report }: { report: Insights }) {
+  return <Card title={'\uBD84\uC11D \uC694\uC57D'}>
+    <Text style={ui.body}>{report.summary.join(' ')}</Text>
   </Card>;
 }
