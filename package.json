@@ -31,7 +31,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
-    "check:edge": "deno check --config supabase/functions/daily-records/deno.json supabase/functions/daily-records/index.ts",
+    "check:edge": "deno check --config supabase/functions/daily-records/deno.json supabase/functions/daily-records/index.ts && deno check --config supabase/functions/insights/deno.json supabase/functions/insights/index.ts",
     "test:e2e": "node --env-file=.env.local --env-file=.env.e2e.local scripts/verify-e2e.mjs",
     "export:web": "expo export --platform web"
   },

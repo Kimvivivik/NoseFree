@@ -1,49 +1,117 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Card, GuideCards, Page, ScoreCard } from '../../components/ui';
-import { demo, factors, week } from '../../data/mock';
-import { colors, ui } from '../../theme';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Text, View } from 'react-native';
+import { Button, Card, Page } from '../../components/ui';
+import { kstDate } from '../../lib/kstDate';
+import { ui } from '../../theme';
+import { useAuth } from '../../features/user-management/AuthProvider';
+import { PersonalGuides } from '../../features/guidance/PersonalGuides';
+import { TrendsChart } from '../../features/trends/TrendsChart';
+import { DayDetails } from '../../features/weekly-reports/DayDetails';
+import { useInsights } from '../../features/weekly-reports/useInsights';
+import { insightsApi } from '../../features/weekly-reports/api';
+import { periods, symptoms, type Insights, type Period } from '../../../supabase/functions/_shared/insights';
+
+const conditions = { GOOD: '양호', CAUTION: '주의', HIGH: '높음' };
 
 export default function ReportScreen() {
-  const [period, setPeriod] = useState<3 | 7>(7);
-  const days = week.slice(-period);
-  return <Page title="오늘의 분석 결과" subtitle={demo.dateLabel + ' · 시연 기준일'}>
-    <ScoreCard />
-    <Card title="점수에 반영된 주요 요인">
-      {factors.map(factor => <View key={factor.name} style={ui.between}>
-        <Text style={ui.body}>{factor.name} <Text style={ui.muted}>{factor.value}</Text></Text><Text style={styles.contribution}>+{factor.points}점</Text>
-      </View>)}
-      <Text style={ui.small}>환경 근거: 실외 습도 35% · PM2.5 80 μg/m³ (Mock)</Text>
-      <View style={styles.rule}><Text style={ui.small}>시연 규칙 · 코막힘×6 + 재채기×4 + 콧물×5 + 건조×3 + 환경×2</Text><Text style={ui.small}>기여도 합계 69점 · 의료적으로 검증된 지표가 아닙니다.</Text></View>
-    </Card>
-    <GuideCards />
-    <Card title="변화 추이">
-      <View style={ui.between}><Text style={ui.muted}>Nose Score · 예시</Text><View style={styles.periods}>{([3, 7] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: period === value }} onPress={() => setPeriod(value)} style={[styles.period, period === value && { backgroundColor: colors.primary }]}><Text style={{ color: period === value ? colors.white : colors.primary, fontSize: 13 }}>{value}일</Text></Pressable>)}</View></View>
-      <View style={styles.chart}>
-        {days.map(day => <View key={day.date} accessible accessibilityLabel={`${day.date} ${day.score}점`} style={styles.column}>
-          <Text style={ui.small}>{day.score}</Text><View style={[styles.bar, { height: day.score * 1.4, backgroundColor: day.date === demo.date ? colors.caution : '#8CBBA9' }]} /><Text style={ui.small}>{day.label}일</Text>
-        </View>)}
-      </View>
-      <Text style={ui.small}>11월 {days[0].label}일–19일 · 점수 범위 0–100</Text>
-      <Text style={ui.muted}>증상별 그래프와 실제 기록 조회는 다음 단계에서 연결합니다.</Text>
-    </Card>
-    <Card title="주간 리포트">
-      <Text style={ui.small}>11.13–11.19 · 최근 7일 시연 요약</Text>
-      <View style={ui.row}><View style={styles.stat}><Text style={ui.muted}>평균 점수</Text><Text style={styles.statNumber}>56.9<Text style={ui.muted}>점</Text></Text></View><View style={styles.stat}><Text style={ui.muted}>최고점 · 11월 19일</Text><Text style={styles.statNumber}>69<Text style={ui.muted}>점</Text></Text></View></View>
-      <Text style={ui.body}>주요 요인 · 코막힘과 환경 조건</Text>
-      <Text style={ui.muted}>이번 예시에서는 첫날보다 마지막 날의 점수가 높아요. 증상과 주변 환경을 함께 살펴보세요.</Text>
-      <Text style={ui.small}>7일 점수 예시의 고정 요약입니다. 자동 집계·서버 스케줄러는 아직 연결되지 않았습니다.</Text>
-    </Card>
+  const { ready, session } = useAuth();
+  return <Page title="나의 비염 리포트" subtitle="한국 시간(KST) 기준" liveReport>
+    {ready && session ? <LiveReport key={session.user.id} owner={session.user.id} /> : <Card>
+      <Text style={ui.muted}>{ready ? '로그인하면 본인의 리포트를 볼 수 있습니다.' : '로그인 상태를 확인 중입니다.'}</Text>
+      {ready && <Button label="로그인 화면으로" onPress={() => router.navigate('/record')} />}
+    </Card>}
   </Page>;
 }
 
-const styles = StyleSheet.create({
-  contribution: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  rule: { padding: 12, backgroundColor: colors.background, borderRadius: 12, gap: 4 },
-  periods: { flexDirection: 'row', gap: 4, backgroundColor: colors.mint, padding: 3, borderRadius: 12 },
-  period: { minHeight: 38, minWidth: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  chart: { height: 184, flexDirection: 'row', alignItems: 'flex-end', gap: 10, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 6 },
-  column: { flex: 1, alignItems: 'center', gap: 7 }, bar: { width: '70%', maxWidth: 44, borderTopLeftRadius: 7, borderTopRightRadius: 7 },
-  stat: { flex: 1, backgroundColor: colors.background, padding: 12, borderRadius: 12, gap: 8 },
-  statNumber: { color: colors.primary, fontSize: 30, fontWeight: '700' },
-});
+function LiveReport({ owner }: { owner: string }) {
+  const params = useLocalSearchParams<{ date?: string }>();
+  const [period, setPeriod] = useState<Period>(7);
+  const [today, setToday] = useState(kstDate);
+  const [selected, setSelected] = useState('');
+  useFocusEffect(useCallback(() => {
+    setToday(kstDate());
+    const timer = setInterval(() => setToday(kstDate()), 30000);
+    return () => clearInterval(timer);
+  }, []));
+  useEffect(() => {
+    if (params.date) { setSelected(params.date); setPeriod(30); }
+  }, [params.date]);
+  const { state, reload } = useInsights(owner, period, today);
+  if (state.status === 'loading') return <Card><Text style={ui.muted}>리포트를 불러오는 중입니다.</Text></Card>;
+  if (state.status === 'error') return <Card><Text accessibilityRole="alert" style={ui.body}>{state.message}</Text>
+    <Button label="다시 불러오기" onPress={reload} /></Card>;
+  const report = state.data;
+  const currentDay = report.days.at(-1)!;
+  const day = report.days.find(item => item.date === selected) ?? currentDay;
+  const week = report.week;
+  const recent = report.days.slice(-7);
+  return <>
+    <Card title="조회 기간">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {periods.map(value => <Button key={value} label={`최근 ${value}일`} secondary={period !== value} onPress={() => setPeriod(value)} />)}
+      </View>
+    </Card>
+    {!report.days.some(day => day.record) && <Card title="이 기간에 저장한 기록이 없습니다">
+      <Button label="일일 기록 작성" onPress={() => router.navigate('/record')} />
+    </Card>}
+    <Text style={ui.sectionTitle}>오늘의 Nose Score 분석</Text>
+    <DayDetails day={currentDay} />
+    <TrendsChart days={report.days} onDay={item => setSelected(item.date)} />
+    {day.date !== currentDay.date && <DayDetails day={day} />}
+    {day.record && <Button label={`${day.date} 기록 상세·수정`} secondary onPress={() => router.navigate({ pathname: '/record', params: { date: day.date } })} />}
+    <Card title="주간 리포트">
+      <Text style={ui.small}>{recent[0].date} ~ {recent.at(-1)!.date} · KST</Text>
+      <Text style={ui.body}>7일 중 {week.recorded}일 기록 · 유효 점수 {week.scored}일</Text>
+      <Card title="평균 Nose Score"><Text style={ui.title}>{week.average == null ? '미계산' : `${week.average}점`}</Text></Card>
+      <Card title="최고점"><Text style={ui.title}>{week.peak ? `${week.peak.score}점 · ${week.peak.date}` : '미계산'}</Text></Card>
+      <Text style={ui.sectionTitle}>주요 증상과 기여도</Text>
+      {week.recorded ? week.factors.map(factor => <Text key={factor.key} style={ui.body}>
+        {symptoms[factor.key]} · 평균 강도 {factor.averageSeverity}/5 · {factor.averageContribution == null ? '기여도 미계산' : `평균 +${factor.averageContribution}점`}
+      </Text>) : <Text style={ui.muted}>증상 기록이 없습니다.</Text>}
+      <Text style={ui.sectionTitle}>환경 요인</Text>
+      <Text style={ui.body}>{week.environment.count ? `환경 근거 ${week.environment.count}일 · 평균 실외 PM2.5 ${week.environment.pm25} μg/m³ · 평균 실외 습도 ${week.environment.humidity == null ? '정보 없음' : `${week.environment.humidity}%`}` : '환경정보 부족으로 분석할 수 없습니다.'}</Text>
+      <Text style={ui.sectionTitle}>점수 변화</Text>
+      <Text style={ui.body}>{week.change ? `첫 유효 점수 ${week.change.from} ${week.change.before}점 → 마지막 유효 점수 ${week.change.to} ${week.change.after}점 (${week.change.delta > 0 ? '+' : ''}${week.change.delta}점) · ${conditions[week.change.previousCondition]} → ${conditions[week.change.condition]}` : '비교할 유효 점수가 부족합니다.'}</Text>
+    </Card>
+    <PersonalGuides guides={report.guides} />
+    <Explanation key={report.summary.join('|')} report={report} owner={owner} />
+  </>;
+}
+
+function Explanation({ owner, report }: { owner: string; report: Insights }) {
+  const [explanation, setExplanation] = useState<{ source: 'rules' | 'ai-assisted'; text: string }>({ source: 'rules', text: report.summary.join(' ') });
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState('');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
+  async function ask() {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setWorking(true);
+    setNotice('');
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const output = await insightsApi.explain(owner, controller.signal);
+      if (!controller.signal.aborted) {
+        setExplanation(output);
+        if (output.source === 'rules') setNotice('현재는 규칙 기반 요약을 표시합니다.');
+      }
+    } catch {
+      if (pending.current === controller) setNotice('AI 설명을 불러오지 못해 규칙 기반 요약을 표시합니다.');
+      if (pending.current === controller) setExplanation({ source: 'rules', text: report.summary.join(' ') });
+    } finally {
+      clearTimeout(timeout);
+      if (pending.current === controller) { pending.current = null; setWorking(false); }
+    }
+  }
+  return <Card title={explanation.source === 'ai-assisted' ? 'AI가 선택한 설명' : '규칙 기반 요약'}>
+    <Text style={ui.body}>{explanation.text}</Text>
+    {report.week.recorded > 0 && <>
+      <Text style={ui.small}>요청하면 주간 요약 문장만 외부 AI로 전송해 설명을 선택합니다.</Text>
+      <Button secondary label={working ? '설명을 확인하는 중…' : 'AI 설명 요청'} disabled={working} onPress={ask} />
+    </>}
+    {notice ? <Text accessibilityLiveRegion="polite" style={ui.muted}>{notice}</Text> : null}
+  </Card>;
+}

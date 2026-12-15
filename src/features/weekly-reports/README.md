@@ -1,5 +1,3 @@
-# weekly-reports
+# Weekly reports
 
-Reserved for KST weekly aggregation and deduplication. Current report summary uses mock data; no scheduler or persistence exists.
-
-No new subsystem behavior is implemented during the Daily Record E2E, architecture and CI priority work. Reserved folders do not imply completed features.
+The authenticated Insights Edge Function computes the report from Daily Records and same-day model evidence under RLS. See docs/architecture/live-insights.md for aggregation rules, missing values, and rollout.
