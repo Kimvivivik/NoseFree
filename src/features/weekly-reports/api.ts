@@ -1,8 +1,6 @@
 import { supabase, supabasePublishableKey, supabaseUrl } from '../../lib/supabase';
 import type { Insights, Period } from '../../../supabase/functions/_shared/insights';
 
-type Explanation = { source: 'rules' | 'ai-assisted'; text: string };
-
 async function request<T>(owner: string, query: URLSearchParams, method: 'GET' | 'POST', signal?: AbortSignal) {
   if (!supabase || !supabaseUrl || !supabasePublishableKey) throw new Error('Supabase 연결 설정이 필요합니다.');
   const client = supabase;
@@ -25,8 +23,5 @@ export const insightsApi = {
   },
   async capture(owner: string, region: string, signal: AbortSignal) {
     return (await request<{ report: Insights }>(owner, new URLSearchParams({ region }), 'POST', signal)).report;
-  },
-  async explain(owner: string, signal: AbortSignal) {
-    return (await request<{ explanation: Explanation }>(owner, new URLSearchParams({ explain: '1' }), 'POST', signal)).explanation;
   },
 };

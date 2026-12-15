@@ -3,14 +3,12 @@ import { kstDate, shiftDate } from '../../../src/lib/kstDate.ts';
 import { regions } from '../../../src/features/environment/regions.ts';
 import type { EnvironmentSnapshot, Region } from '../../../src/features/environment/types.ts';
 import { buildInsights, eligibleEnvironment, periods, type Period } from '../_shared/insights.ts';
-import { explain } from './ai.ts';
 
 interface Account {
   id: string;
   list(from: string, to: string): Promise<DailyRecord[]>;
   evidence(from: string, to: string): Promise<Map<string, EnvironmentSnapshot>>;
   capture(date: string, sample: EnvironmentSnapshot): Promise<void>;
-  reserve(): Promise<boolean>;
 }
 export class InsightsError extends Error {
   readonly status: number;
@@ -27,7 +25,6 @@ export function createInsightsHandler(deps: {
   authorize(token: string): Promise<Account>;
   fetchEnvironment(region: Region): Promise<EnvironmentSnapshot>;
   now(): Date;
-  ai: Parameters<typeof explain>[2];
 }) {
   return async (req: Request) => {
     const json = (data: unknown, status = 200) => Response.json(data, { status, headers: cors });
@@ -40,10 +37,10 @@ export function createInsightsHandler(deps: {
       const query = new URL(req.url).searchParams;
       const period = Number(query.get('period') ?? 7) as Period;
       const region = query.get('region');
-      const ai = query.get('explain') === '1';
-      if (!periods.includes(period) || (req.method === 'POST' ? Number(region !== null) + Number(ai) !== 1 : region !== null || ai)
-        || [...query.keys()].some(key => !['period', 'region', 'explain'].includes(key) || query.getAll(key).length !== 1)
-        || (query.has('explain') && !ai)) throw new InsightsError(400, '조회 조건을 확인해 주세요.');
+      if (!periods.includes(period) || (req.method === 'POST' && region === null) || (req.method === 'GET' && region !== null)
+        || [...query.keys()].some(key => !['period', 'region'].includes(key) || query.getAll(key).length !== 1)) {
+        throw new InsightsError(400, 'Invalid query');
+      }
       const end = kstDate(deps.now());
       const from = shiftDate(end, 1 - period);
       const [records, evidence] = await Promise.all([account.list(from, end), account.evidence(from, end)]);
@@ -62,7 +59,6 @@ export function createInsightsHandler(deps: {
         if (captured) evidence.set(end, captured);
       }
       const report = buildInsights(account.id, end, period, records, evidence);
-      if (ai) return json({ explanation: await explain(report, () => account.reserve(), deps.ai) });
       return json({ report });
     } catch (error) {
       return error instanceof InsightsError ? json({ message: error.message }, error.status)

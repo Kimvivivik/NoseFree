@@ -3,7 +3,7 @@ import { Linking, Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Button, Card } from '../../components/ui';
 import { colors, ui } from '../../theme';
-import { regions } from './regions';
+import { getSelectedRegion, regions, setSelectedRegion } from './regions';
 import { fetchEnvironment } from './service';
 import { createEnvironmentReader, type EnvironmentState } from './reader';
 import type { Region } from './types';
@@ -21,7 +21,7 @@ function weather(code: number | null | undefined) {
 }
 
 export function EnvironmentPanel({ onStateChange }: { onStateChange?: (state: EnvironmentState) => void }) {
-  const [selected, setSelected] = useState<Region | null>(null);
+  const [selected, setSelected] = useState<Region>(getSelectedRegion());
   const [state, setState] = useState<EnvironmentState>({ status: 'idle' });
   const reader = useMemo(() => createEnvironmentReader(fetchEnvironment, next => { setState(next); onStateChange?.(next); }), [onStateChange]);
   useFocusEffect(useCallback(() => {
@@ -30,11 +30,11 @@ export function EnvironmentPanel({ onStateChange }: { onStateChange?: (state: En
   }, [reader, selected, onStateChange]));
   const snapshot = selected && state.status === 'ready' && state.snapshot.region.id === selected.id ? state.snapshot : null;
   return <Card title="오늘의 환경정보">
-    <Text style={ui.muted}>위치 권한 없이 지역을 직접 선택하세요. 선택한 중심 좌표의 실외 모델 정보이며 내 위치를 자동 추정하지 않습니다.</Text>
+    <Text style={ui.muted}>기본 지역은 서울입니다. 위치 권한 없이 서울의 환경정보를 조회하며, 다른 지역을 선택하면 해당 지역으로 바뀝니다.</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {regions.map(region => <Pressable key={region.id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === region.id }} onPress={() => { if (selected?.id === region.id) { void reader.select(region); } else { reader.invalidate(); onStateChange?.({ status: 'loading', region }); setSelected(region); } }} style={{ padding: 10, minHeight: 44, borderRadius: 12, backgroundColor: selected?.id === region.id ? colors.mint : colors.background }}><Text style={ui.body}>{region.name}</Text></Pressable>)}
+      {regions.map(region => <Pressable key={region.id} accessibilityRole="button" accessibilityState={{ selected: selected.id === region.id }} onPress={() => { if (selected.id === region.id) { void reader.select(region); } else { setSelectedRegion(region); reader.invalidate(); onStateChange?.({ status: 'loading', region }); setSelected(region); } }} style={{ padding: 10, minHeight: 44, borderRadius: 12, backgroundColor: selected.id === region.id ? colors.mint : colors.background }}><Text style={ui.body}>{region.name}</Text></Pressable>)}
     </View>
-    {!selected ? <Text style={ui.muted}>지역을 선택하면 조회합니다. 아직 환경정보를 조회하지 않았습니다.</Text> : <>
+    <>
       <Text style={ui.small}>선택 지역: {selected.name} · {selected.latitude}, {selected.longitude}</Text>
       {snapshot ? <>
         <Text style={ui.body}>날씨 {weather(snapshot.weather?.weatherCode)} · 기온 {metric(snapshot.weather?.temperature, '°C')}</Text>
@@ -46,8 +46,7 @@ export function EnvironmentPanel({ onStateChange }: { onStateChange?: (state: En
         {snapshot.issues.length ? <Text accessibilityRole="alert" style={ui.muted}>일부 정보를 가져오지 못했거나 누락됐습니다. 없는 값은 대체하지 않습니다.</Text> : null}
       </> : state.status === 'error' && state.region.id === selected.id ? <Text accessibilityRole="alert" style={ui.muted}>환경정보를 불러오지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요.</Text> : <Text accessibilityLiveRegion="polite" style={ui.muted}>선택 지역의 환경정보를 조회 중입니다.</Text>}
       <Button secondary label="환경정보 다시 조회" onPress={() => void reader.select(selected)} />
-      <Button secondary label="지역 선택 해제" onPress={() => { setSelected(null); void reader.select(null); }} />
-    </>}
+    </>
     <Text style={ui.small}>실제 API · Open-Meteo / CAMS 모델 예보. 센서 실측값·실내 습도·개인 노출량이 아닙니다. 오늘의 환경정보이며 과거 날짜에 소급 적용하지 않습니다.</Text>
     <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://open-meteo.com/').catch(() => {}); }} style={[ui.small, { textDecorationLine: 'underline' }]}>Weather & Air Quality: Open-Meteo (CC BY 4.0)</Text>
     <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://atmosphere.copernicus.eu/').catch(() => {}); }} style={[ui.small, { textDecorationLine: 'underline' }]}>Air Quality: Copernicus Atmosphere Monitoring Service (CAMS)</Text>

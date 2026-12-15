@@ -2,6 +2,7 @@ import type { DailyRecord, SymptomKey } from './daily-record.ts';
 import { kstDate, shiftDate } from '../../../src/lib/kstDate.ts';
 import { assessToday, type Assessment } from '../../../src/features/assessment/service.ts';
 import type { EnvironmentSnapshot } from '../../../src/features/environment/types.ts';
+import { buildRuleBasedExplanation } from './rule-explanation.ts';
 
 export const periods = [7, 14, 30] as const;
 export type Period = typeof periods[number];
@@ -128,25 +129,11 @@ export function guides(day: Day) {
   return out.sort((a, b) => b.priority - a.priority);
 }
 
-export function reportSummary(week: ReturnType<typeof weeklyReport>) {
-  const parts: string[] = [];
-  const leading = week.factors.find(factor => (factor.averageContribution ?? 0) > 0);
-  if (leading) parts.push(`유효 점수가 있는 날짜에는 ${symptoms[leading.key]}의 평균 점수 기여가 가장 높았습니다.`);
-  else {
-    const severe = week.factors.find(factor => (factor.averageSeverity ?? 0) > 0);
-    if (severe) parts.push(`기록된 날에는 ${symptoms[severe.key]}의 평균 증상 강도가 가장 높았습니다.`);
-  }
-  if (week.change) {
-    const { delta } = week.change;
-    parts.push(delta === 0 ? '첫 유효 점수와 마지막 유효 점수가 같습니다.' : `첫 유효 점수 대비 마지막 유효 점수가 ${Math.abs(delta)}점 ${delta > 0 ? '상승' : '하락'}했습니다.`);
-  } else parts.push('변화를 비교하려면 유효 점수가 있는 날짜가 두 번 이상 필요합니다.');
-  if (week.environment.count) parts.push('환경 수치는 선택 지역의 모델값이며 증상의 원인을 판단할 수 없습니다.');
-  return parts;
-}
-
 export function buildInsights(owner: string, end: string, period: Period, records: DailyRecord[], evidence: Map<string, EnvironmentSnapshot>) {
   const days = buildDays(owner, end, period, records, evidence);
   const week = weeklyReport(days.slice(-7));
-  return { days, week, guides: guides(days.at(-1)!), alert: worsening(days), summary: reportSummary(week) };
+  const alert = worsening(days);
+  const report = { days, week, guides: guides(days.at(-1)!), alert };
+  return { ...report, summary: buildRuleBasedExplanation(report) };
 }
 export type Insights = ReturnType<typeof buildInsights>;
